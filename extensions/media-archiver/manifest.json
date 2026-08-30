@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "Media Archiver",
+  "version": "1.0.0",
+  "description": "Automatically intercept and archive media files (video, audio, images) from web browsing to local storage with SQLite metadata tracking.",
+  "permissions": [
+    "webRequest",
+    "downloads",
+    "storage",
+    "fileSystem",
+    "fileSystemProvider"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["archived/*"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
