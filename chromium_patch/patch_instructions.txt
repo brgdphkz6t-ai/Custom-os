@@ -1,0 +1,218 @@
+# =============================================================================
+# CHROMIUM MEDIA ARCHIVER PATCH GUIDE
+# =============================================================================
+# This directory contains the source code modifications needed to add native
+# media archiving functionality to Chromium.
+#
+# FILES INCLUDED:
+# ---------------
+# 1. media_archiver/
+#    - media_archiver_service.h     : Service header file
+#    - media_archiver_service.cc    : Service implementation
+#    - BUILD.gn                     : Build configuration for the service
+#
+# 2. build_config.args.gn           : Recommended args.gn settings
+# 3. patch_instructions.txt         : This file (integration instructions)
+#
+# =============================================================================
+# STEP 1: COPY SOURCE FILES TO CHROMIUM TREE
+# =============================================================================
+# 
+# Assuming your Chromium source is at ~/chromium/src/:
+#
+#   cp -r chromium_patch/media_archiver/ ~/chromium/src/chrome/browser/
+#
+# This creates:
+#   ~/chromium/src/chrome/browser/media_archiver/
+#     ├── BUILD.gn
+#     ├── media_archiver_service.h
+#     └── media_archiver_service.cc
+#
+# =============================================================================
+# STEP 2: MODIFY chrome/browser/BUILD.gn
+# =============================================================================
+#
+# Edit: ~/chromium/src/chrome/browser/BUILD.gn
+#
+# Find the `chrome` source_set or source_set("browser") block and add:
+#
+#   DEPS SECTION - Add to deps array:
+#     "//chrome/browser/media_archiver",
+#
+#   SOURCES SECTION - If sources are explicitly listed, add:
+#     "media_archiver/media_archiver_service.cc",
+#     "media_archiver/media_archiver_service.h",
+#
+# EXAMPLE MODIFICATION:
+# ---------------------
+# source_set("browser") {
+#   sources = [
+#     ... existing sources ...,
+#     "media_archiver/media_archiver_service.cc",
+#   ]
+#   
+#   deps = [
+#     ... existing deps ...,
+#     "//chrome/browser/media_archiver",
+#   ]
+# }
+#
+# =============================================================================
+# STEP 3: INITIALIZE SERVICE IN BROWSER MAIN
+# =============================================================================
+#
+# Edit: ~/chromium/src/chrome/browser/chrome_browser_main.cc
+#
+# ADD INCLUDE AT TOP OF FILE:
+#   #include "chrome/browser/media_archiver/media_archiver_service.h"
+#
+# FIND THE PostBrowserStart() METHOD AND ADD INITIALIZATION:
+#
+# void ChromeBrowserMainParts::PostBrowserStart() {
+#   ... existing code ...
+#
+#   // Initialize Media Archiver Service
+#   content::DownloadManager* dm =
+#       ProfileManager::GetActiveUserProfile()->GetDownloadManager();
+#   if (dm) {
+#     media_archiver::MediaArchiverService::GetInstance()->Initialize(dm);
+#   }
+# }
+#
+# ALTERNATIVELY, in PreMainMessageLoopRun():
+#   content::BrowserContext* context = ...;
+#   auto* download_manager = context->GetDownloadManager();
+#   media_archiver::MediaArchiverService::GetInstance()->Initialize(
+#       download_manager);
+#
+# =============================================================================
+# STEP 4: ADD TOOLBAR BUTTON (OPTIONAL - MANUAL TRIGGER)
+# =============================================================================
+#
+# Edit: ~/chromium/src/chrome/browser/ui/toolbar/toolbar_view.h
+#
+# ADD TO ToolbarView CLASS:
+#   class ToolbarView {
+#    public:
+#     ... existing methods ...
+#     
+#    private:
+#     void OnArchiveButtonPressed();  // New method declaration
+#     views::LabelButton* archive_button_ = nullptr;  // New member
+#   };
+#
+# Edit: ~/chromium/src/chrome/browser/ui/toolbar/toolbar_view.cc
+#
+# ADD INCLUDE:
+#   #include "chrome/browser/media_archiver/media_archiver_service.h"
+#
+# IN Init() METHOD, ADD BUTTON CREATION:
+#   archive_button_ = new views::LabelButton(
+#       base::BindRepeating(&ToolbarView::OnArchiveButtonPressed,
+#                           base::Unretained(this)),
+#       u"Archive Media");
+#   archive_button_->SetTooltipText(u"Archive media from current page");
+#   AddChildView(archive_button_);
+#
+# ADD METHOD IMPLEMENTATION:
+#   void ToolbarView::OnArchiveButtonPressed() {
+#     Browser* browser = browser_;
+#     if (browser) {
+#       int browser_id = browser->session_id().id();
+#       media_archiver::MediaArchiverService::GetInstance()
+#           ->ArchiveCurrentPageMedia(browser_id);
+#     }
+#   }
+#
+# =============================================================================
+# STEP 5: APPLY BUILD CONFIGURATION
+# =============================================================================
+#
+# Copy build configuration to your Chromium root:
+#
+#   cp chromium_patch/build_config.args.gn ~/chromium/src/args.gn
+#
+# Or merge the contents with your existing args.gn
+#
+# =============================================================================
+# STEP 6: BUILD CHROMIUM
+# =============================================================================
+#
+# From Chromium root directory (~/chromium/src/):
+#
+#   # Generate build files
+#   gn gen out/CustomMedia --args="$(cat args.gn)"
+#
+#   # Build Chrome
+#   autoninja -C out/CustomMedia chrome
+#
+# Build time: ~30-60 minutes on modern hardware (first build)
+#
+# =============================================================================
+# STEP 7: RUN & TEST
+# =============================================================================
+#
+# Launch your custom build:
+#
+#   ./out/CustomMedia/chrome
+#
+# TEST PROCEDURE:
+# 1. Navigate to a page with media content (e.g., YouTube, Vimeo)
+# 2. Play a video or audio file
+# 3. Check ~/MediaArchive/ directory for automatically saved files
+# 4. Verify files are complete and playable
+#
+# LOGS:
+# Run with logging enabled:
+#   ./out/CustomMedia/chrome --enable-logging --v=1
+#
+# Look for "MediaArchiver:" prefixed log messages
+#
+# =============================================================================
+# TROUBLESHOOTING
+# =============================================================================
+#
+# BUILD ERRORS:
+# - Missing dependencies: Ensure all paths in BUILD.gn are correct
+# - Include errors: Verify include paths match Chromium's structure
+# - Linker errors: Check that media_archiver is in deps array
+#
+# RUNTIME ISSUES:
+# - No files appearing: Run with --enable-logging --v=1 to see debug output
+# - Permission denied: Ensure ~/MediaArchive/ is writable
+# - Wrong MIME types: Add additional types to kTargetMimeTypes[] array
+#
+# =============================================================================
+# CUSTOMIZATION OPTIONS
+# =============================================================================
+#
+# CHANGE ARCHIVE DIRECTORY:
+# Edit media_archiver_service.cc, RouteToArchive() method:
+#   base::FilePath archive_root = home_dir.AppendASCII("MyCustomFolder");
+#
+# ADD MORE MIME TYPES:
+# Edit media_archiver_service.h/cc, kTargetMimeTypes[] array:
+#   "application/octet-stream",  // Generic binary
+#   "video/x-msvideo",           // AVI files
+#
+# DISABLE AUTOMATIC ARCHIVING:
+# Comment out the RouteToArchive() call in OnDownloadCreated()
+#
+# ADD METADATA DATABASE:
+# Extend RouteToArchive() to write to SQLite:
+#   #include "third_party/sqlite/src/sqlite3.h"
+#   // Open DB, insert record with file path, URL, timestamp, etc.
+#
+# =============================================================================
+# LEGAL NOTICE
+# =============================================================================
+#
+# This modification is for personal archival of:
+# - Your own media files
+# - Creative Commons licensed content
+# - Public domain materials
+#
+# Respect copyright laws and terms of service when using this tool.
+# Do not use for circumventing DRM or unauthorized distribution.
+#
+# =============================================================================
