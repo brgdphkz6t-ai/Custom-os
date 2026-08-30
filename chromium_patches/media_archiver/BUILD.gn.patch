@@ -1,0 +1,28 @@
+// Copyright 2024 The Chromium Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+# BUILD.gn additions for Media Archiver service
+
+# Add these lines to chrome/browser/BUILD.gn in the chrome_sources set:
+
+# --- SNIPPET FOR chrome/browser/BUILD.gn ---
+# Find the chrome_sources list and add:
+#
+#   "media_archiver/media_archiver_service.h",
+#   "media_archiver/media_archiver_service.cc",
+#
+# Example location in chrome/browser/BUILD.gn:
+#
+# chrome_sources = [
+#   ...
+#   "browser/media_archiver/media_archiver_service.h",
+#   "browser/media_archiver/media_archiver_service.cc",
+#   ...
+# ]
+
+# Dependencies required (usually already present in chrome_browser component):
+#   "//base",
+#   "//content/public/browser",
+#   "//net",
+#   "//ui/views",

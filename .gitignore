@@ -1,0 +1,58 @@
+```
+# Build artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.exe
+*.out
+
+# Dependency directories
+node_modules/
+venv/
+.venv/
+__pycache__/
+.pip-tools/
+.tox/
+.coverage
+coverage/
+htmlcov/
+
+# IDE/Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.log
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.local
+*.env.*
+
+# Build directories (Chromium related)
+out/
+build/
+target/
+
+# Cache directories
+.gradle/
+.cargo/
+.npm/
+.yarn/
+
+# Python specific
+*.pyc
+*.pyo
+*.pyd
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+```
