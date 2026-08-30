@@ -1,168 +1,231 @@
-# Media Archiver - Network Interception Architecture
+# Native Chromium Media Archiver
 
-This repository contains the core architectural code for intercepting media streams in Chromium-based applications (Electron and CEF) and automatically archiving them to local storage with SQLite metadata tracking.
+This repository contains native C++ source code modifications for compiling a custom Chromium browser with built-in media archival capabilities. The browser automatically detects and saves media files (video, audio, images) to `~/MediaArchive/` without user prompts.
 
 ## Project Structure
 
 ```
 /workspace
-├── package.json                          # Electron app configuration
-├── src/
-│   ├── main/
-│   │   ├── main.js                       # Electron main process with webRequest hooks
-│   │   └── cef_media_archiver.cpp        # C++ CEF URLRequestInterceptor implementation
-│   ├── renderer/
-│   │   └── index.html                    # UI dashboard
-│   └── utils/
-│       └── media-archiver-service.js     # Background service with SQLite integration
-└── extensions/
-    └── media-archiver/
-        ├── manifest.json                 # Chromium extension manifest v3
-        └── background.js                 # Service worker for extension
+├── README.md                                    # This file
+└── chromium_patches/
+    ├── args.gn                                  # Build configuration for custom Chromium build
+    ├── toolbar_patch.cc                         # UI patch for "Archive Media" toolbar button
+    └── media_archiver/
+        ├── BUILD.gn.patch                       # BUILD.gn modifications to compile new sources
+        ├── media_archiver_service.h             # Header for native media archiver service
+        └── media_archiver_service.cc            # Implementation of automatic media interception
 ```
 
-## Components
+## Features
 
-### 1. Electron Implementation (`src/main/main.js`)
+- **Automatic Media Detection**: Intercepts `video/mp4`, `video/webm`, `audio/mpeg`, `audio/ogg`, `image/webp`, `image/jpeg`, `image/png` MIME types
+- **Silent Archival**: Routes media files directly to `~/MediaArchive/` without download dialogs
+- **Native Toolbar Button**: Adds "Archive Media" button to Chromium toolbar for manual triggering
+- **Non-Blocking**: Does not interrupt page loads or media playback
+- **Zero Dependencies**: Pure C++ implementation integrated into Chromium source tree
 
-Uses Electron's `session.defaultSession.webRequest` API to intercept HTTP responses:
+## Files Overview
 
-- **onHeadersReceived**: Detects media MIME types in response headers
-- **onCompleted**: Triggers archival after successful download
-- Non-blocking: Passes through all data to browser without interrupting playback
+### 1. Build Configuration (`chromium_patches/args.gn`)
 
-Supported MIME types:
-- Video: `video/mp4`, `video/webm`, `video/ogg`
-- Audio: `audio/mpeg`, `audio/ogg`, `audio/webm`, `audio/wav`
-- Images: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/svg+xml`
+GN build arguments for official Chromium build with custom branding:
 
-### 2. Background Service (`src/utils/media-archiver-service.js`)
-
-Node.js service that handles the archival pipeline:
-
-- **queueForArchival()**: Stores metadata when headers are received
-- **finalizeArchival()**: Downloads complete resource in background
-- **downloadAndSaveResource()**: Pipes binary stream to local filesystem
-- **calculateFileChecksum()**: Generates SHA-256 hash for integrity verification
-- **saveToDatabase()**: Records metadata in SQLite database
-
-SQLite Schema:
-```sql
-CREATE TABLE media_assets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  url TEXT UNIQUE NOT NULL,
-  file_path TEXT NOT NULL,
-  content_type TEXT NOT NULL,
-  content_length INTEGER,
-  checksum_sha256 TEXT,
-  source_domain TEXT,
-  archived_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
-  metadata TEXT
-);
+```gn
+branding_path_component = "custom_media"
+google_api_key = ""
+google_default_client_name = "MediaArchiver"
+google_default_client_version = "1.0"
+is_official_build = true
+is_debug = false
+symbol_level = 0
+enable_base_tracing = false
+enable_media_router = false
+enable_nacl = false
+enable_remoting = false
+safe_browsing_mode = 0
+target_cpu = "x64"
+use_lld = true
 ```
 
-### 3. Chromium Extension (`extensions/media-archiver/`)
+### 2. Media Archiver Service (`chromium_patches/media_archiver/`)
 
-Manifest V3 extension using service workers:
+**`media_archiver_service.h`**: Header file defining `MediaArchiverService` class that:
+- Inherits from `content::DownloadManager::Observer`
+- Implements MIME type detection via `ShouldArchive()`
+- Routes downloads to `~/MediaArchive/` via `RouteToArchive()`
 
-**manifest.json permissions:**
-```json
-{
-  "permissions": [
-    "webRequest",
-    "downloads",
-    "storage",
-    "fileSystem",
-    "fileSystemProvider"
-  ],
-  "host_permissions": ["<all_urls>"]
-}
+**`media_archiver_service.cc`**: Implementation that:
+- Hooks into Chrome's `DownloadManager` on browser startup
+- Detects media MIME types in `OnDownloadCreated()`
+- Automatically sets target path to `~/MediaArchive/<filename>`
+- Handles filename collisions with `base::GetUniquePath()`
+
+**`BUILD.gn.patch`**: Modifications to add source files to Chromium build:
+```diff
++    "media_archiver/media_archiver_service.h",
++    "media_archiver/media_archiver_service.cc",
 ```
 
-**background.js features:**
-- Uses `chrome.webRequest.onHeadersReceived` with `['blocking', 'responseHeaders']`
-- Uses IndexedDB for browser-compatible storage
-- chrome.downloads API for file system access
-- Message passing for popup communication
+### 3. Toolbar UI Patch (`chromium_patches/toolbar_patch.cc`)
 
-### 4. C++ CEF Implementation (`src/main/cef_media_archiver.cpp`)
+Modifications to `chrome/browser/ui/toolbar/toolbar_view.*`:
+- Adds `archive_button_` member variable
+- Creates native button in `Init()` method
+- Implements `OnArchiveButtonPressed()` handler
+- Integrates with `MediaArchiverService` for manual triggering
 
-Native C++ implementation for Chromium Embedded Framework:
+## Installation Instructions
 
-- **MediaArchiverInterceptor**: Main class hooking into CEF request lifecycle
-- **MediaArchiverResourceHandler**: Custom handler that passes through data while archiving
-- **MediaArchiverRequestClient**: Background client that downloads complete resources
-- **IsMediaType()**: MIME type detection utility
-- **ArchiveMediaFile()**: Writes binary data to filesystem
+### Step 1: Clone Chromium Source
 
-Integration point:
-```cpp
-CefRefPtr<CefResourceHandler> GetResourceHandler(
-    CefRefPtr<CefBrowser> browser,
-    CefRefPtr<CefFrame> frame,
-    CefRefPtr<CefRequest> request) {
-  return interceptor_->InterceptRequest(browser, frame, request);
-}
-```
-
-## Key Architectural Decisions
-
-### Non-Blocking Design
-All implementations follow a two-phase approach:
-1. **Detection Phase**: Intercept headers to detect media types (non-blocking)
-2. **Archival Phase**: Download complete resource in background after user has already received it
-
-This ensures:
-- No impact on streaming performance
-- No interruption to video/audio playback
-- User experience remains seamless
-
-### File Naming Strategy
-Files are named using SHA-256 hash of the URL (first 16 characters):
-- Prevents filename collisions
-- Provides deterministic naming
-- Avoids exposing original URL structure
-
-### Metadata Tracking
-Each archived asset records:
-- Original URL for attribution
-- Content-Type for proper handling
-- File size and checksum for integrity
-- Source domain for filtering
-- Timestamps for organization
-
-## Installation & Usage
-
-### Electron App
 ```bash
-npm install
-npm start
+fetch chromium
+cd chromium/src
+git checkout <your-branch>
 ```
 
-### Chromium Extension
-1. Open Chrome/Chromium
-2. Navigate to `chrome://extensions/`
-3. Enable "Developer mode"
-4. Click "Load unpacked"
-5. Select `extensions/media-archiver/` directory
+### Step 2: Apply Patches
 
-### CEF Integration
-Compile `cef_media_archiver.cpp` with your CEF application and link against CEF libraries.
+```bash
+# Copy media archiver service
+cp -r /workspace/chromium_patches/media_archiver chrome/browser/
+
+# Apply BUILD.gn patch
+cd chrome/browser
+patch -p1 < /workspace/chromium_patches/media_archiver/BUILD.gn.patch
+
+# Apply toolbar modifications manually (see toolbar_patch.cc for exact changes)
+# Edit chrome/browser/ui/toolbar/toolbar_view.h
+# Edit chrome/browser/ui/toolbar/toolbar_view.cc
+```
+
+### Step 3: Update BUILD.gn
+
+Edit `chrome/browser/BUILD.gn` and add to `sources`:
+```gn
+"media_archiver/media_archiver_service.h",
+"media_archiver/media_archiver_service.cc",
+```
+
+Ensure dependencies include:
+```gn
+deps = [
+  "//base",
+  "//content/public/browser",
+  "//net",
+  "//ui/views",
+]
+```
+
+### Step 4: Initialize Browser Main Parts
+
+Edit `chrome/browser/chrome_browser_main.cc`:
+
+In `PostBrowserStart()`:
+```cpp
+#include "chrome/browser/media_archiver/media_archiver_service.h"
+
+void ChromeBrowserMainParts::PostBrowserStart() {
+  // ... existing code ...
+  
+  content::DownloadManager* dm = browser_context_->GetDownloadManager();
+  media_archiver::MediaArchiverService::GetInstance()->Initialize(dm);
+}
+```
+
+### Step 5: Configure Build
+
+```bash
+cd chromium/src
+gn gen out/CustomMedia --args="$(cat /workspace/chromium_patches/args.gn)"
+```
+
+### Step 6: Compile
+
+```bash
+autoninja -C out/CustomMedia chrome
+```
+
+Build time: ~30-60 minutes on modern hardware with 16+ cores.
+
+### Step 7: Run
+
+```bash
+./out/CustomMedia/chrome
+```
+
+The browser will automatically archive media files to `~/MediaArchive/`.
+
+## Supported MIME Types
+
+| Category | MIME Types |
+|----------|------------|
+| Video | `video/mp4`, `video/webm`, `video/ogg` |
+| Audio | `audio/mpeg`, `audio/ogg`, `audio/webm`, `audio/wav` |
+| Images | `image/jpeg`, `image/png`, `image/webp`, `image/gif` |
+
+## Technical Details
+
+### Interception Flow
+
+1. User navigates to webpage with media content
+2. Media begins loading in browser
+3. `DownloadManager` creates download item when response headers arrive
+4. `MediaArchiverService::OnDownloadCreated()` is called
+5. `ShouldArchive()` checks MIME type against whitelist
+6. If match: `RouteToArchive()` sets target path to `~/MediaArchive/`
+7. Download completes silently without user interaction
+
+### File Naming
+
+- Original filename preserved when available
+- Falls back to `archived_media_<id>` if unknown
+- Collisions resolved with numeric suffix via `base::GetUniquePath()`
+
+### Archive Location
+
+Default: `~/MediaArchive/`
+
+Fallback (if HOME not available): `<user_data_dir>/MediaArchive/`
 
 ## Legal & Ethical Considerations
 
 This tool is designed for:
 - Personal offline media archival
-- Creative Commons assets
-- Public domain content
+- Creative Commons licensed content
+- Public domain materials
 - User's own media files
 
-Users are responsible for ensuring compliance with:
-- Copyright laws in their jurisdiction
-- Terms of service of websites visited
-- Licensing requirements for archived content
+**Users are responsible for:**
+- Compliance with copyright laws in their jurisdiction
+- Adherence to website terms of service
+- Proper licensing of archived content
+
+## Troubleshooting
+
+### Build Fails with Missing Headers
+
+Ensure all Chromium submodules are initialized:
+```bash
+gclient sync
+```
+
+### Toolbar Button Not Appearing
+
+Verify toolbar_patch.cc changes were applied correctly to both `.h` and `.cc` files.
+
+### Media Not Being Archived
+
+Check browser logs for:
+```
+MediaArchiver: Intercepted <mime-type> -> <path>
+```
+
+Enable verbose logging:
+```bash
+./out/CustomMedia/chrome --v=2
+```
 
 ## License
 
-MIT License
+MIT License - See LICENSE file for details

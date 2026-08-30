@@ -1,7 +1,3 @@
-// Copyright 2024 The Chromium Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style license that can be
-// found in the LICENSE file.
-
 #ifndef CHROME_BROWSER_MEDIA_ARCHIVER_MEDIA_ARCHIVER_SERVICE_H_
 #define CHROME_BROWSER_MEDIA_ARCHIVER_MEDIA_ARCHIVER_SERVICE_H_
 
@@ -10,31 +6,26 @@
 
 #include "base/files/file_path.h"
 #include "base/no_destruct.h"
-#include "base/observer_list.h"
 #include "content/public/browser/download_manager.h"
+#include "content/public/browser/download_item.h"
 
 namespace media_archiver {
 
-// Service that automatically archives media files to ~/MediaArchive/
-// when they are detected during download/streaming operations.
+// Native Chromium service for automatic media archival.
+// Hooks into Chrome's DownloadManager to intercept media files based on MIME type
+// and route them to ~/MediaArchive/ without user prompts.
 class MediaArchiverService : public content::DownloadManager::Observer {
  public:
-  MediaArchiverService(const MediaArchiverService&) = delete;
-  MediaArchiverService& operator=(const MediaArchiverService&) = delete;
-
-  // Returns the singleton instance.
+  // Singleton accessor.
   static MediaArchiverService* GetInstance();
 
-  // Initializes the service with the given DownloadManager.
+  // Initialize with the browser's DownloadManager.
   void Initialize(content::DownloadManager* manager);
 
-  // content::DownloadManager::Observer overrides:
+  // DownloadManager::Observer implementation:
   void OnDownloadCreated(content::DownloadManager* manager,
                          content::DownloadItem* item) override;
   void ManagerGoingDown(content::DownloadManager* manager) override;
-
-  // Manually trigger archival for a specific URL (called from toolbar button).
-  void ArchiveCurrentPageMedia(int browser_id);
 
  private:
   friend struct base::NoDestructor<MediaArchiverService>;
@@ -42,20 +33,32 @@ class MediaArchiverService : public content::DownloadManager::Observer {
   MediaArchiverService() = default;
   ~MediaArchiverService() override = default;
 
-  // Checks if the given MIME type should be archived.
+  // Check if the given MIME type should be archived.
   bool ShouldArchive(const std::string& mime_type);
 
-  // Routes the download item to the archive directory.
+  // Route the download item to the archive directory.
   void RouteToArchive(content::DownloadItem* item);
 
-  // Generates the final archive path for a file.
+  // Get the target file path in the archive directory.
   base::FilePath GetArchivePath(const std::string& original_name);
 
-  // Supported MIME types for automatic archiving.
-  static constexpr const char* kTargetMimeTypes[];
-
   content::DownloadManager* download_manager_ = nullptr;
-  base::ObserverList<content::DownloadManager::Observer> observers_;
+
+  // List of MIME types to intercept and archive automatically.
+  static constexpr const char* kTargetMimeTypes[] = {
+      "video/mp4",
+      "video/webm",
+      "video/ogg",
+      "audio/mpeg",
+      "audio/ogg",
+      "audio/webm",
+      "audio/wav",
+      "image/webp",
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      "image/svg+xml"
+  };
 };
 
 }  // namespace media_archiver

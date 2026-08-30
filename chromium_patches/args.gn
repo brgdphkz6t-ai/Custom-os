@@ -1,0 +1,41 @@
+// Copyright 2024 The Chromium Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+# args.gn configuration for custom Media Archiver Chromium build
+# Usage: gn gen out/CustomMedia --args='import("//chromium_patches/args.gn")'
+
+# Branding and identity
+branding_path_component = "custom_media"
+google_api_key = ""
+google_default_client_name = "MediaArchiver"
+google_default_client_version = "1.0"
+
+# Build optimization for release
+is_official_build = true
+is_debug = false
+symbol_level = 0
+enable_base_tracing = false
+
+# Disable unnecessary components to reduce binary size
+enable_media_router = false
+enable_nacl = false
+enable_remoting = false
+safe_browsing_mode = 0
+
+# Platform-specific settings
+target_cpu = "x64"
+use_lld = true
+
+# Optional: Enable proprietary codecs for broader media support
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+
+# Disable features not needed for offline archival
+enable_hangout_services_extension = false
+enable_widevine = false
+rtc_use_h264 = false
+
+# Enable logging for debugging the archiver
+enable_logging = true
+is_component_ffmpeg = false
